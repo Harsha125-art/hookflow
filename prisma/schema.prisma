@@ -1,0 +1,127 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+
+enum DeliveryStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  DEAD
+}
+
+
+enum AttemptStatus {
+  SUCCEEDED
+  FAILED
+}
+
+
+model Tenant {
+  id         String   @id @default(cuid())
+  name       String
+  apiKeyHash String   @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  endpoints Endpoint[]
+  events Event[]
+}
+
+
+model Endpoint {
+  id        String   @id @default(cuid())
+  tenantId  String
+  url       String
+  secret    String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deliveries Delivery[]
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, url])
+  @@index([tenantId])
+}
+
+model Event {
+  id             String   @id @default(cuid())
+  tenantId       String
+  eventType      String
+  payload        Json
+  idempotencyKey String?
+  createdAt      DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id])
+  deliveries Delivery[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, createdAt])
+}
+
+
+model Delivery {
+  id            String         @id @default(cuid())
+  eventId       String
+  endpointId    String
+  status        DeliveryStatus @default(PENDING)
+  attempts      Int            @default(0)
+  nextRetryAt   DateTime?
+  lastStatusCode Int?
+  lastError     String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  outboxEvents OutboxEvent[]
+  retryCount Int @default(0)
+  processingStartedAt DateTime?
+  leaseToken String?
+
+  event    Event             @relation(fields: [eventId], references: [id])
+  endpoint Endpoint          @relation(fields: [endpointId], references: [id])
+  attemptsLog DeliveryAttempt[]
+
+  @@unique([eventId, endpointId])
+  @@index([status, nextRetryAt])
+}
+
+
+model DeliveryAttempt {
+  id             String        @id @default(cuid())
+  deliveryId     String
+  attemptNumber  Int
+  status         AttemptStatus
+  statusCode     Int?
+  responseBody   String?
+  error          String?
+  durationMs     Int?
+  attemptedAt    DateTime      @default(now())
+  
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id])
+
+  @@unique([deliveryId, attemptNumber])
+  @@index([deliveryId, attemptedAt])
+}
+
+
+model OutboxEvent {
+  id          String   @id @default(cuid())
+  deliveryId  String
+  publishedAt DateTime?
+  availableAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  attempts    Int      @default(0)
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id])
+
+  @@index([publishedAt, availableAt])
+}
+
+
